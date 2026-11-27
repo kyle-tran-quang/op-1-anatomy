@@ -4,10 +4,13 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>OP-1 anatomy</title>
-    <link rel="stylesheet" href="css/styles.css" />
     <script type="importmap">
       { "imports": { "three": "./vendor/three.module.min.js" } }
     </script>
+    <link rel="preload" href="fonts/UniversNextPro-Light.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="modulepreload" href="vendor/three.module.min.js" />
+    <link rel="modulepreload" href="js/main.js" />
+    <link rel="stylesheet" href="css/styles.css" />
   </head>
   <body>
     <main id="sheet" class="sheet mode-assembled">
@@ -31,8 +34,20 @@
         <div id="labels" class="labels"></div>
       </div>
 
-      <p id="cap-assembled" class="caption on">drag to rotate · click the OP-1 to take it apart</p>
-      <p id="cap-exploded" class="caption">click a part to look closer · click empty space to put it back</p>
+      <div class="zoom" role="group" aria-label="Zoom">
+        <button type="button" id="zoom-in" aria-label="Zoom in">+</button>
+        <button type="button" id="zoom-out" aria-label="Zoom out">−</button>
+        <button type="button" id="zoom-fit" aria-label="Fit to screen" class="zoom-fit">fit</button>
+      </div>
+
+      <p id="cap-assembled" class="caption on">
+        <span class="fine">drag to rotate · click the OP-1 to take it apart</span>
+        <span class="coarse">drag to rotate · pinch to zoom · tap the OP-1 to take it apart</span>
+      </p>
+      <p id="cap-exploded" class="caption">
+        <span class="fine">click a part to look closer · click empty space to put it back</span>
+        <span class="coarse">tap a part to look closer · pinch to zoom · tap empty space to put it back</span>
+      </p>
 
       <section id="panel" class="panel" aria-live="polite" aria-hidden="true">
         <header class="panel-head">

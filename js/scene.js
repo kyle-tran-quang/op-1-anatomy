@@ -5,16 +5,21 @@ import * as look from './look.js';
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
-const approach = (cur, target, dt, k) => cur + (target - cur) * (1 - Math.exp(-k * dt));
+// snaps once within `SNAP` of the target so settled values stop changing exactly (see tick)
+const SNAP = 1e-3;
+const approach = (cur, target, dt, k) =>
+  Math.abs(target - cur) < SNAP ? target : cur + (target - cur) * (1 - Math.exp(-k * dt));
 const rad = (d) => (d * Math.PI) / 180;
 
 const HOME_AZ = 45;
+const PORTRAIT_AZ = 72; // phones: turn the long edge toward the screen height
 const HOME_EL = 30;
 const STAGGER = 0.07;
 const EXPLODE_SECONDS = 1.6;
 const DIM = 0.2;
 const PRESS_SECONDS = 0.32;
 const SPIN_SECONDS = 0.55;
+const MAX_ZOOM = 4;
 const AXIS_COLOR = { line: 0xf4f4f4, polished: 0x8a8a96 };
 
 /* dashed assembly axes: [x, z, top part] drawn from the shell up to that part */
@@ -55,6 +60,21 @@ export class OpScene {
     this.height = 1;
     this.actions = [];
 
+    // user zoom / pan (screen space, in px); *T is the target, *C the eased value
+    this.zoomT = 1;
+    this.zoomC = 1;
+    this.panT = { x: 0, y: 0 };
+    this.panC = { x: 0, y: 0 };
+    this.pointers = new Map();
+    this.pinch = null;
+    this.multi = false; // a second finger touched down during this gesture: no click
+    this.wasZoomed = false;
+
+    this.sig = []; // last frame's animated values; an unchanged frame is not redrawn
+    this.dirty = true; // force a redraw (resize, style change, texture load, new labels)
+    this.pendingHover = null; // pointer position waiting for the next frame's raycast
+    this._v = new THREE.Vector3();
+
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.setClearColor(0x000000, 0);
@@ -78,6 +98,7 @@ export class OpScene {
 
     this.bindEvents();
     this.resize();
+    this.cam.az = this.camTarget.az = this.homeAz();
     this.last = performance.now();
     this.raf = requestAnimationFrame(this.tick);
   }
@@ -163,39 +184,169 @@ export class OpScene {
   bindEvents() {
     const c = this.canvas;
     this.onDown = (e) => {
-      this.drag = { x: e.clientX, y: e.clientY, moved: 0 };
+      this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
       c.setPointerCapture(e.pointerId);
-      if (this.mode !== 'exploded') c.style.cursor = 'grabbing';
+      if (this.pointers.size === 1) {
+        this.drag = { x: e.clientX, y: e.clientY, moved: 0 };
+        this.multi = false;
+        if (this.mode !== 'exploded') c.style.cursor = 'grabbing';
+      } else {
+        // second finger: switch from turning to pinch zoom + pan
+        this.drag = null;
+        this.multi = true;
+        this.pinch = this.pinchState();
+      }
     };
     this.onMove = (e) => {
+      const pt = this.pointers.get(e.pointerId);
+      if (pt) {
+        pt.x = e.clientX;
+        pt.y = e.clientY;
+      }
+      if (this.pointers.size >= 2) {
+        const next = this.pinchState();
+        if (this.pinch && next) {
+          this.zoomAround(next.cx, next.cy, next.dist / this.pinch.dist);
+          this.panBy(next.cx - this.pinch.cx, next.cy - this.pinch.cy);
+        }
+        this.pinch = next;
+        return;
+      }
       if (this.drag) {
         const dx = e.clientX - this.drag.x;
         const dy = e.clientY - this.drag.y;
         this.drag.moved += Math.abs(dx) + Math.abs(dy);
         this.drag.x = e.clientX;
         this.drag.y = e.clientY;
-        // assembled and detail can be turned; the exploded view keeps its defined perspective
-        if (this.mode !== 'exploded') this.turn(-dx * 0.4, dy * 0.3);
+        if (this.mode === 'exploded') {
+          // the exploded view keeps its defined perspective; once zoomed in, a drag pans
+          if (this.zoomT > 1.02) this.panBy(dx, dy);
+        } else {
+          this.turn(-dx * 0.4, dy * 0.3);
+        }
         return;
       }
-      this.updateHover(e);
+      // raycasting every mesh is the costly part: do it at most once per frame
+      this.pendingHover = { clientX: e.clientX, clientY: e.clientY };
     };
     this.onUp = (e) => {
+      this.pointers.delete(e.pointerId);
+      if (c.hasPointerCapture(e.pointerId)) c.releasePointerCapture(e.pointerId);
+      if (this.pointers.size >= 2) {
+        this.pinch = this.pinchState();
+        return;
+      }
+      if (this.pointers.size === 1) {
+        // back to one finger after a pinch: keep dragging from where it is, never as a tap
+        const [p] = this.pointers.values();
+        this.drag = { x: p.x, y: p.y, moved: 999 };
+        this.pinch = null;
+        return;
+      }
       const d = this.drag;
       this.drag = null;
-      if (c.hasPointerCapture(e.pointerId)) c.releasePointerCapture(e.pointerId);
-      if (d && d.moved < 5) this.click(e);
+      this.pinch = null;
+      const tap = d && !this.multi && d.moved < 5;
+      this.multi = false;
+      if (tap) this.click(e);
       if (this.mode === 'assembled') c.style.cursor = 'grab';
       else if (this.mode === 'detail') this.updateHover(e);
     };
-    this.onLeave = () => this.setHover(null);
+    this.onCancel = (e) => {
+      this.pointers.delete(e.pointerId);
+      if (this.pointers.size === 0) {
+        this.drag = null;
+        this.pinch = null;
+        this.multi = false;
+      }
+    };
+    this.onLeave = () => {
+      this.pendingHover = null;
+      this.setHover(null);
+    };
+    // textures (key glyphs, screen art) arrive after the first frame
+    this.onAssets = () => this.invalidate();
+    THREE.DefaultLoadingManager.onLoad = this.onAssets;
+    this.onWheel = (e) => {
+      e.preventDefault();
+      const r = c.getBoundingClientRect();
+      this.zoomAround(e.clientX - r.left, e.clientY - r.top, Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0015)));
+    };
     c.addEventListener('pointerdown', this.onDown);
     c.addEventListener('pointermove', this.onMove);
     c.addEventListener('pointerup', this.onUp);
+    c.addEventListener('pointercancel', this.onCancel);
     c.addEventListener('pointerleave', this.onLeave);
+    c.addEventListener('wheel', this.onWheel, { passive: false });
 
     this.ro = new ResizeObserver(() => this.resize());
     this.ro.observe(c.parentElement);
+  }
+
+  /** Distance and centre (canvas px) of the first two active pointers. */
+  pinchState() {
+    const [a, b] = [...this.pointers.values()];
+    if (!a || !b) return null;
+    const r = this.canvas.getBoundingClientRect();
+    return {
+      dist: Math.max(1, Math.hypot(b.x - a.x, b.y - a.y)),
+      cx: (a.x + b.x) / 2 - r.left,
+      cy: (a.y + b.y) / 2 - r.top,
+    };
+  }
+
+  /** Multiply the zoom by `factor`, keeping the canvas point (cx, cy) fixed on screen. */
+  zoomAround(cx, cy, factor) {
+    const z0 = this.zoomT;
+    const z1 = clamp(z0 * factor, 1, MAX_ZOOM);
+    if (z1 === z0) return;
+    const ox = this.width / 2;
+    const oy = this.cam.cy * this.height;
+    this.panT.x = cx - ox - (z1 / z0) * (cx - ox - this.panT.x);
+    this.panT.y = cy - oy - (z1 / z0) * (cy - oy - this.panT.y);
+    this.zoomT = z1;
+    this.clampPan();
+    this.emitZoom();
+  }
+
+  panBy(dx, dy) {
+    this.panT.x += dx;
+    this.panT.y += dy;
+    this.clampPan();
+  }
+
+  clampPan() {
+    const mx = this.width * 0.5 * (this.zoomT - 1);
+    const my = this.height * 0.5 * (this.zoomT - 1);
+    this.panT.x = clamp(this.panT.x, -mx, mx);
+    this.panT.y = clamp(this.panT.y, -my, my);
+  }
+
+  /** Zoom by a factor about the centre of the view (used by the on-screen buttons). */
+  zoomBy(factor) {
+    this.zoomAround(this.width / 2, this.cam.cy * this.height, factor);
+  }
+
+  homeAz() {
+    return this.width < this.height ? PORTRAIT_AZ : HOME_AZ;
+  }
+
+  /** Back to the fitted view. */
+  resetView() {
+    this.zoomT = 1;
+    this.panT.x = 0;
+    this.panT.y = 0;
+  }
+
+  /** Fit button: reset and tell the DOM. */
+  fit() {
+    this.resetView();
+    this.emit();
+  }
+
+  emitZoom() {
+    const zoomed = this.zoomT > 1.02;
+    if (zoomed !== this.wasZoomed) this.emit();
   }
 
   aim(e) {
@@ -254,6 +405,11 @@ export class OpScene {
     }
   }
 
+  /** Request a redraw on the next frame. */
+  invalidate() {
+    this.dirty = true;
+  }
+
   resize() {
     const p = this.canvas.parentElement;
     this.width = Math.max(1, p.clientWidth);
@@ -261,21 +417,31 @@ export class OpScene {
     this.renderer.setSize(this.width, this.height, false);
     this.canvas.style.width = `${this.width}px`;
     this.canvas.style.height = `${this.height}px`;
+    this.clampPan();
+    // rotating the phone: swing to the matching home angle unless the user is mid-turn
+    const portrait = this.width < this.height;
+    if (this.portrait !== undefined && portrait !== this.portrait && this.mode !== 'exploded') {
+      this.camTarget.az = this.homeAz();
+    }
+    this.portrait = portrait;
   }
 
   /* ----------------------------------------------------------- public API */
 
   emit() {
-    this.onChange({ mode: this.mode, selected: this.selected, hovered: this.hovered });
+    this.wasZoomed = this.zoomT > 1.02;
+    this.onChange({ mode: this.mode, selected: this.selected, hovered: this.hovered, zoomed: this.wasZoomed });
   }
 
   explode() {
     if (this.mode !== 'assembled') return;
     this.mode = 'exploded';
+    this.resetView();
     // glide back to the defined perspective the short way round
     const c = this.cam;
-    c.az = HOME_AZ + ((((c.az - HOME_AZ + 180) % 360) + 360) % 360) - 180;
-    this.camTarget.az = HOME_AZ;
+    const home = this.homeAz();
+    c.az = home + ((((c.az - home + 180) % 360) + 360) % 360) - 180;
+    this.camTarget.az = home;
     this.camTarget.el = HOME_EL;
     this.canvas.style.cursor = 'default';
     this.emit();
@@ -284,6 +450,7 @@ export class OpScene {
   collapse() {
     if (this.mode === 'detail') this.back();
     this.mode = 'assembled';
+    this.resetView();
     this.hovered = null;
     this.canvas.style.cursor = 'grab';
     this.emit();
@@ -316,15 +483,17 @@ export class OpScene {
     });
 
     this.axes.forEach((l) => l.material.color.setHex(AXIS_COLOR[next]));
+    this.invalidate();
     return this.style;
   }
 
   select(key) {
     this.mode = 'detail';
+    this.resetView();
     this.selected = key;
     this.hovered = null;
     this.canvas.style.cursor = 'grab';
-    this.camTarget.az = HOME_AZ;
+    this.camTarget.az = this.homeAz();
     this.camTarget.el = HOME_EL;
     this.emit();
   }
@@ -333,8 +502,9 @@ export class OpScene {
     if (this.mode !== 'detail') return;
     this.mode = 'exploded';
     this.selected = null;
+    this.resetView();
     this.canvas.style.cursor = 'default';
-    this.camTarget.az = HOME_AZ;
+    this.camTarget.az = this.homeAz();
     this.camTarget.el = HOME_EL;
     this.emit();
   }
@@ -359,7 +529,7 @@ export class OpScene {
 
   /** Part-local anchor → pixel position inside the canvas. */
   project(key, anchor) {
-    const v = new THREE.Vector3(...anchor);
+    const v = this._v.set(anchor[0], anchor[1], anchor[2]);
     this.parts[key].group.localToWorld(v);
     v.project(this.camera);
     return { x: (v.x * 0.5 + 0.5) * this.width, y: (-v.y * 0.5 + 0.5) * this.height };
@@ -373,7 +543,9 @@ export class OpScene {
     c.removeEventListener('pointerdown', this.onDown);
     c.removeEventListener('pointermove', this.onMove);
     c.removeEventListener('pointerup', this.onUp);
+    c.removeEventListener('pointercancel', this.onCancel);
     c.removeEventListener('pointerleave', this.onLeave);
+    c.removeEventListener('wheel', this.onWheel);
     this.ro.disconnect();
     this.scene.traverse((o) => {
       o.geometry?.dispose();
@@ -391,9 +563,18 @@ export class OpScene {
   tick = (now) => {
     const dt = Math.min(0.05, (now - this.last) / 1000);
     this.last = now;
-    this.update(dt);
-    this.renderer.render(this.scene, this.camera);
-    this.onFrame();
+    if (this.pendingHover) {
+      const e = this.pendingHover;
+      this.pendingHover = null;
+      if (!this.drag) this.updateHover(e);
+    }
+    const changed = this.update(dt);
+    // skip the draw (and the label DOM writes) while the scene is at rest
+    if (changed || this.dirty) {
+      this.dirty = false;
+      this.renderer.render(this.scene, this.camera);
+      this.onFrame();
+    }
     this.raf = requestAnimationFrame(this.tick);
   };
 
@@ -429,6 +610,27 @@ export class OpScene {
 
     this.updateActions(dt);
     this.updateCamera(dt);
+
+    // did anything visible move this frame?
+    const sig = this.sig;
+    let i = 0;
+    let changed = this.actions.length > 0;
+    const put = (v) => {
+      if (sig[i] !== v) {
+        sig[i] = v;
+        changed = true;
+      }
+      i++;
+    };
+    put(this.E);
+    put(this.lift);
+    put(axisOpacity);
+    PART_ORDER.forEach((key) => put(this.parts[key].opacity));
+    for (const k of ['az', 'el', 'tx', 'ty', 'tz', 'vh', 'cy']) put(this.cam[k]);
+    put(this.zoomC);
+    put(this.panC.x);
+    put(this.panC.y);
+    return changed;
   }
 
   updateActions(dt) {
@@ -465,6 +667,8 @@ export class OpScene {
     const aspect = this.width / this.height;
     let target;
 
+    // portrait screens are width-limited, so let the scene use more of the width
+    const portrait = aspect < 1;
     if (this.mode === 'detail') {
       const p = this.parts[this.selected];
       const diag = Math.hypot(p.size.x, p.size.z);
@@ -472,16 +676,26 @@ export class OpScene {
         tx: p.center.x,
         ty: p.meta.expY + p.center.y,
         tz: p.center.z,
-        vh: Math.max(diag / (0.56 * aspect), diag + 2 * p.size.y, 70),
-        cy: 0.42,
+        vh: portrait
+          ? Math.max(
+              // width of the part as seen from the portrait home angle, filling ~88% of the screen
+              (p.size.x * Math.abs(Math.cos(rad(PORTRAIT_AZ))) + p.size.z * Math.abs(Math.sin(rad(PORTRAIT_AZ)))) /
+                (0.88 * aspect),
+              70,
+            )
+          : Math.max(diag / (0.56 * aspect), diag + 2 * p.size.y, 70),
+        cy: portrait ? 0.34 : 0.42,
       };
     } else if (this.mode === 'exploded') {
-      target = { tx: 0, ty: 112, tz: 0, vh: Math.max(390, 470 / aspect), cy: 0.5 };
+      target = { tx: 0, ty: 112, tz: 0, vh: Math.max(390, (portrait ? 250 : 470) / aspect), cy: 0.5 };
     } else {
-      target = { tx: 0, ty: 6, tz: 0, vh: Math.max(240, 470 / aspect), cy: 0.5 };
+      target = { tx: 0, ty: 6, tz: 0, vh: Math.max(240, (portrait ? 215 : 470) / aspect), cy: 0.5 };
     }
 
     for (const k of ['tx', 'ty', 'tz', 'vh', 'cy']) c[k] = approach(c[k], target[k], dt, 4.5);
+    this.zoomC = approach(this.zoomC, this.zoomT, dt, 10);
+    this.panC.x = approach(this.panC.x, this.panT.x, dt, 10);
+    this.panC.y = approach(this.panC.y, this.panT.y, dt, 10);
     c.az = approach(c.az, this.camTarget.az, dt, 7);
     c.el = approach(c.el, this.camTarget.el, dt, 7);
 
@@ -495,11 +709,16 @@ export class OpScene {
     );
     this.camera.lookAt(c.tx, c.ty, c.tz);
 
-    const halfW = (c.vh * aspect) / 2;
-    this.camera.left = -halfW;
-    this.camera.right = halfW;
-    this.camera.top = c.vh * c.cy;
-    this.camera.bottom = -c.vh * (1 - c.cy);
+    // user zoom shrinks the frustum about the view centre; pan (screen px) slides it
+    const z = this.zoomC;
+    const halfW = (c.vh * aspect) / 2 / z;
+    const unitsPerPx = c.vh / this.height / z;
+    const shiftX = -this.panC.x * unitsPerPx;
+    const shiftY = this.panC.y * unitsPerPx;
+    this.camera.left = -halfW + shiftX;
+    this.camera.right = halfW + shiftX;
+    this.camera.top = (c.vh * c.cy) / z + shiftY;
+    this.camera.bottom = -(c.vh * (1 - c.cy)) / z + shiftY;
     this.camera.updateProjectionMatrix();
     this.camera.updateMatrixWorld();
   }

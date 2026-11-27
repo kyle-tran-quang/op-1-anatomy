@@ -10,6 +10,7 @@ const backText = $('#back-text');
 const panel = $('#panel');
 const capAssembled = $('#cap-assembled');
 const capExploded = $('#cap-exploded');
+const zoomFit = $('#zoom-fit');
 
 const STYLE_KEY = 'op1-style';
 const styleBtns = [...document.querySelectorAll('.style-switch button')];
@@ -37,6 +38,7 @@ const labels = new Labels($('#labels'), scene, {
 function onChange(next) {
   const modeChanged = next.mode !== ui.mode || next.selected !== ui.selected;
   ui = next;
+  zoomFit.classList.toggle('on', !!next.zoomed);
 
   if (modeChanged) {
     syncMode();
@@ -134,6 +136,10 @@ function applyStyle(next, persist = true) {
 }
 
 styleBtns.forEach((b) => b.addEventListener('click', () => applyStyle(b.dataset.style)));
+
+$('#zoom-in').addEventListener('click', () => scene.zoomBy(1.5));
+$('#zoom-out').addEventListener('click', () => scene.zoomBy(1 / 1.5));
+zoomFit.addEventListener('click', () => scene.fit());
 
 function goBack() {
   if (scene.mode === 'detail') scene.back();
