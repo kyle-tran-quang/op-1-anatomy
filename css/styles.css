@@ -1,0 +1,376 @@
+/* ------------------------------------------------------------ fonts */
+/* Univers Next Pro. local() first so an installed copy wins, then the bundled files. */
+
+@font-face {
+  font-family: 'Univers Next Pro';
+  font-weight: 100;
+  font-style: normal;
+  font-display: swap;
+  src: local('Univers Next Pro Thin'), local('UniversNextPro-Thin'),
+    url('../fonts/UniversNextPro-Thin.otf') format('opentype');
+}
+@font-face {
+  font-family: 'Univers Next Pro';
+  font-weight: 300;
+  font-style: normal;
+  font-display: swap;
+  src: local('Univers Next Pro Light'), local('UniversNextPro-Light'),
+    url('../fonts/UniversNextPro-Light.otf') format('opentype');
+}
+@font-face {
+  font-family: 'Univers Next Pro';
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+  src: local('Univers Next Pro'), local('UniversNextPro-Regular'),
+    url('../fonts/UniversNextPro-Regular.otf') format('opentype');
+}
+@font-face {
+  font-family: 'Univers Next Pro';
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+  src: local('Univers Next Pro Medium'), local('UniversNextPro-Medium'),
+    url('../fonts/UniversNextPro-Medium.otf') format('opentype');
+}
+@font-face {
+  font-family: 'Univers Next Pro';
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+  src: local('Univers Next Pro Bold'), local('UniversNextPro-Bold'),
+    url('../fonts/UniversNextPro-Bold.otf') format('opentype');
+}
+
+/* ------------------------------------------------------------ base */
+
+:root {
+  --paper: #353535; /* keep in sync with BG in js/geometry.js */
+  --page: #2a2a2a;
+  --ink: #f4f4f4;
+  --ink-soft: #9a9a9a;
+  --rule: #5a5a5a;
+  --sans: 'Univers Next Pro', 'Univers', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--page);
+  color: var(--ink);
+  font-family: var(--sans);
+  font-weight: 300;
+  -webkit-font-smoothing: antialiased;
+}
+
+.sheet {
+  position: relative;
+  height: 100%;
+  background: var(--paper);
+  border: 14px solid var(--page);
+  overflow: hidden;
+}
+
+/* ------------------------------------------------------------ header */
+
+.head {
+  position: absolute;
+  inset: 0 0 auto 0;
+  z-index: 3;
+  padding: 22px 30px 0;
+  pointer-events: none;
+}
+.head h1 {
+  margin: 0;
+  font-size: 30px;
+  font-weight: 300;
+  line-height: 1.1;
+  letter-spacing: 0.01em;
+}
+.head h1 span {
+  font-size: 30px;
+}
+.head-a,
+.head-b {
+  position: absolute;
+  top: 24px;
+  font-size: 11px;
+  font-weight: 300;
+  color: var(--ink-soft);
+}
+.head-a {
+  left: 38%;
+}
+.head-b {
+  right: 30px;
+}
+
+/* line / polished render style switch */
+.style-switch {
+  position: absolute;
+  top: 46px;
+  right: 30px;
+  display: inline-flex;
+  pointer-events: auto;
+}
+.style-switch button {
+  margin: 0;
+  padding: 5px 9px;
+  border: 1px solid var(--ink);
+  background: var(--paper);
+  color: var(--ink);
+  font: 400 11px/1 var(--sans);
+  cursor: pointer;
+  transition: background-color 0.15s, color 0.15s;
+}
+.style-switch button + button {
+  margin-left: -1px;
+}
+.style-switch button:hover,
+.style-switch button[aria-pressed='true'] {
+  background: var(--ink);
+  color: var(--paper);
+}
+.style-switch button:focus-visible {
+  outline: 1px solid var(--ink);
+  outline-offset: 2px;
+}
+
+/* ------------------------------------------------------------ stage */
+
+.stage {
+  position: absolute;
+  inset: 0;
+}
+.canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  touch-action: none;
+  outline: none;
+}
+
+/* ------------------------------------------------------------ labels */
+
+.labels {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.35s ease;
+}
+.labels.on {
+  opacity: 1;
+}
+.labels-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.labels-svg g {
+  transition: opacity 0.2s;
+}
+.labels-svg g.dim {
+  opacity: 0.18;
+}
+.labels-svg line {
+  stroke: var(--ink);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+.labels-svg circle {
+  fill: var(--ink);
+}
+
+.label {
+  position: absolute;
+  left: 0;
+  top: 0;
+  margin: 0;
+  padding: 3px 5px;
+  border: 0;
+  background: transparent;
+  font: 400 11px/1 var(--sans);
+  letter-spacing: 0.02em;
+  color: var(--ink);
+  white-space: nowrap;
+  cursor: default;
+  pointer-events: none;
+  transition: opacity 0.2s, background-color 0.15s, color 0.15s;
+}
+.labels.on .label:not(:disabled) {
+  pointer-events: auto;
+  cursor: pointer;
+}
+.label.dim {
+  opacity: 0.22;
+}
+.label.hot {
+  background: var(--ink);
+  color: var(--paper);
+}
+.label:focus-visible {
+  outline: 1px solid var(--ink);
+  outline-offset: 2px;
+}
+
+/* ------------------------------------------------------------ captions */
+
+.caption {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 22px;
+  margin: 0;
+  text-align: center;
+  font-size: 11px;
+  font-weight: 300;
+  color: var(--ink-soft);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.4s ease;
+}
+.caption.on {
+  opacity: 1;
+}
+
+/* ------------------------------------------------------------ detail panel */
+
+.panel {
+  position: absolute;
+  left: 50%;
+  bottom: 24px;
+  z-index: 4;
+  width: min(560px, calc(100% - 48px));
+  padding: 16px 20px 18px;
+  background: rgba(42, 42, 42, 0.94);
+  border: 1px solid var(--rule);
+  opacity: 0;
+  transform: translate(-50%, 12px);
+  pointer-events: none;
+  transition: opacity 0.35s ease, transform 0.35s ease;
+}
+.panel.on {
+  opacity: 1;
+  transform: translate(-50%, 0);
+  pointer-events: auto;
+}
+.panel-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 10px;
+}
+.panel h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 500;
+}
+.hint {
+  margin: 0;
+  font-size: 10px;
+  color: var(--ink-soft);
+}
+.hint button {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--ink);
+  cursor: pointer;
+}
+.hint button:hover {
+  text-decoration: underline;
+}
+.panel-text {
+  margin: 0 0 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--rule);
+  font-size: 12.5px;
+  font-weight: 300;
+  line-height: 1.55;
+}
+.stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  gap: 10px 16px;
+  margin: 0;
+}
+.stats dt {
+  font-size: 10px;
+  color: var(--ink-soft);
+}
+.stats dd {
+  margin: 3px 0 0;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+/* ------------------------------------------------------------ back button */
+
+.back {
+  position: absolute;
+  top: 90px;
+  left: 30px;
+  z-index: 5;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 10px;
+  border: 1px solid var(--ink);
+  background: var(--paper);
+  color: var(--ink);
+  font: 500 11px/1 var(--sans);
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateX(-6px);
+  transition: opacity 0.3s ease, transform 0.3s ease, background-color 0.15s, color 0.15s;
+}
+.back.on {
+  opacity: 1;
+  pointer-events: auto;
+  transform: none;
+}
+.back:hover {
+  background: var(--ink);
+  color: var(--paper);
+}
+.back:focus-visible {
+  outline: 1px solid var(--ink);
+  outline-offset: 2px;
+}
+.back kbd {
+  padding: 2px 4px;
+  border: 1px solid currentColor;
+  font: inherit;
+  font-size: 9px;
+  opacity: 0.6;
+}
+
+@media (max-width: 640px) {
+  .head-a {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .panel,
+  .labels,
+  .caption,
+  .back,
+  .style-switch button {
+    transition: none;
+  }
+}

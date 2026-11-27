@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>OP-1 anatomy</title>
+    <link rel="stylesheet" href="css/styles.css" />
+    <script type="importmap">
+      { "imports": { "three": "./vendor/three.module.min.js" } }
+    </script>
+  </head>
+  <body>
+    <main id="sheet" class="sheet mode-assembled">
+      <header class="head">
+        <h1>OP-1<br /><span>anatomy</span></h1>
+        <span class="head-a">user guide</span>
+        <span class="head-b">teenage engineering</span>
+        <div class="style-switch" role="group" aria-label="Render style">
+          <button type="button" data-style="line" aria-pressed="true">line</button>
+          <button type="button" data-style="polished" aria-pressed="false">polished</button>
+        </div>
+      </header>
+
+      <button type="button" id="back" class="back" tabindex="-1">
+        <span aria-hidden="true">←</span> <span id="back-text">reassemble</span>
+        <kbd>esc</kbd>
+      </button>
+
+      <div class="stage">
+        <canvas id="canvas" class="canvas"></canvas>
+        <div id="labels" class="labels"></div>
+      </div>
+
+      <p id="cap-assembled" class="caption on">drag to rotate · click the OP-1 to take it apart</p>
+      <p id="cap-exploded" class="caption">click a part to look closer · click empty space to put it back</p>
+
+      <section id="panel" class="panel" aria-live="polite" aria-hidden="true">
+        <header class="panel-head">
+          <h2 id="panel-title"></h2>
+          <p class="hint">
+            <span id="panel-hint"></span> ·
+            <button type="button" id="panel-back">esc · back</button>
+          </p>
+        </header>
+        <p id="panel-text" class="panel-text"></p>
+        <dl id="panel-stats" class="stats"></dl>
+      </section>
+    </main>
+
+    <script type="module" src="js/main.js"></script>
+  </body>
+</html>
