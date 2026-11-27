@@ -1,6 +1,6 @@
 # OP-1 anatomy
 
-An interactive exploded-view prototype of the teenage engineering OP-1, in the style of its user guide. It is the sibling of the key switch prototype one folder up, but it has no build step.
+An interactive exploded-view prototype of the teenage engineering OP-1, in the style of its structure guide. It is the sibling of the key switch prototype one folder up, but it has no build step.
 
 ## Run it
 
