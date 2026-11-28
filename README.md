@@ -55,7 +55,7 @@ Assets exported from Figma: `assets/top/screen.png` (display) and `assets/keys/i
 - `js/scene.js`: scene controller (orthographic iso camera, assembled orbit, explode stagger, picking, hover, detail focus, key and knob actions, `setStyle`).
 - `js/labels.js`: SVG leader lines and label chips, positioned every frame.
 - `js/main.js`: wires the scene to the DOM, the keyboard and the detail panel.
-- `vendor/three.module.min.js`: three.js r170, copied from `node_modules` so the folder is self-contained.
+- `vendor/three.module.min.js`: three.js r170, tree-shaken to the symbols the app uses (about 515 KB, down from 675 KB) so the folder is self-contained. If you start using a new `THREE.*` symbol, add it to `tools/three-entry.js` and run `tools/build-three.sh` (needs Node). The site itself still has no build step; the output is committed.
 - `fonts/`: Univers Next Pro (Thin, Light, Regular, Medium, Bold) copied from `../fonts/univers-next-pro/`.
 
 ## Font

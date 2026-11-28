@@ -205,7 +205,7 @@ export function installPolishedStage(scene, renderer) {
   const key = new THREE.DirectionalLight(0xffffff, 1.7);
   key.position.set(-120, 340, 180);
   key.castShadow = true;
-  key.shadow.mapSize.set(2048, 2048);
+  key.shadow.mapSize.set(1024, 1024);
   const sc = key.shadow.camera;
   sc.left = -230;
   sc.right = 230;
